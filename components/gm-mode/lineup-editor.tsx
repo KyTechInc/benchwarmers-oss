@@ -2,7 +2,9 @@
 
 import { Plus } from "lucide-react";
 import Image from "next/image";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
@@ -19,11 +21,20 @@ import {
   KanbanItemHandle,
   KanbanOverlay,
 } from "@/components/ui/sortable";
-import {
-  TORONTO_ROSTER_DATA,
-  type TorontoPlayerData,
-} from "@/lib/mock-players";
 import { type Team, teams } from "@/lib/teams";
+
+type PlayerData = {
+  idx: number;
+  player_name: string;
+  team_code: string;
+  pos: "C" | "LW" | "RW" | "D" | "G";
+  aav: string;
+  yrs: string;
+  contract_start: string;
+  contract_end: string;
+  player_id: string;
+  roster_status: string;
+};
 
 type PlayerCardData = {
   id: string;
@@ -51,7 +62,7 @@ type RosterState = {
 };
 
 function getPlayerPosition(
-  pos: TorontoPlayerData["pos"]
+  pos: PlayerData["pos"]
 ): "LW" | "C" | "RW" | "LD" | "RD" | "G" {
   if (pos === "G") {
     return "G";
@@ -210,15 +221,15 @@ function processRosterChanges(
   return processedRoster;
 }
 
-function generateRosterFromData(team: Team): RosterState {
-  if (team.code === "TOR") {
-    // Use real Toronto roster data
-    const torontoPlayers = TORONTO_ROSTER_DATA.filter(
+function generateRosterFromData(team: Team, teamPlayers: PlayerData[] | undefined): RosterState {
+  if (team.code === "TOR" && teamPlayers) {
+    // Use real Toronto roster data from Convex
+    const torontoPlayers = teamPlayers.filter(
       (player) => player.roster_status === "NHL"
     );
 
     const players: PlayerCardData[] = torontoPlayers.map((player) => ({
-      id: player.player_id || player.id,
+      id: player.player_id,
       name: player.player_name,
       position: getPlayerPosition(player.pos),
       jersey:
@@ -409,17 +420,25 @@ export default function LineupEditor() {
     [teamCode]
   );
 
+  // Fetch players from Convex
+  const teamPlayers = useQuery(api.players.getPlayersByTeam, {
+    teamCode,
+  });
+
   const [roster, setRoster] = useState<RosterState>(() =>
-    generateRosterFromData(activeTeam)
+    generateRosterFromData(activeTeam, teamPlayers as PlayerData[] | undefined)
   );
+
+  // When team changes or players data updates, reload roster
+  useEffect(() => {
+    if (teamPlayers) {
+      setRoster(generateRosterFromData(activeTeam, teamPlayers as PlayerData[]));
+    }
+  }, [teamCode, teamPlayers, activeTeam]);
 
   // When team changes, load roster data
   function handleTeamChange(value: string) {
     setTeamCode(value);
-    const t = teams.find((x) => x.code === value);
-    if (t) {
-      setRoster(generateRosterFromData(t));
-    }
   }
 
   function getItemId(item: PlayerCardData) {
